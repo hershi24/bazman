@@ -35,7 +35,7 @@ import {
 } from '@/lib/hoursAdjustment';
 import { isActiveOpenShift, isMissingClockOut, openShiftLabel } from '@/lib/attendanceDay';
 import { managerDeleteAttendance, managerInsertAttendance } from '@/lib/managerAttendance';
-import { PunchVerificationBadge, PunchVerificationDetails } from '@/components/PunchVerification';
+import { PunchLocationIcon, PunchVerificationBadge, PunchVerificationDetails } from '@/components/PunchVerification';
 import { punchVerificationHtml } from '@/lib/punchMeta';
 
 function toDateTimeLocal(iso: string | null): string {
@@ -771,13 +771,17 @@ function CalendarCard({
                               <div className="text-[9px] font-extrabold text-indigo-600">משמרת {ri + 1}</div>
                             )}
                             <div className="flex items-center gap-1 text-[10px] font-medium">
-                              <LogIn className="h-2.5 w-2.5 shrink-0 text-emerald-500" />
+                              <PunchLocationIcon record={r} side="in" className="flex shrink-0">
+                                <LogIn className="h-2.5 w-2.5 text-emerald-500" />
+                              </PunchLocationIcon>
                               <span className="text-slate-600">{formatTime(r.clock_in)}</span>
                             </div>
                             <div className="flex items-center gap-1 text-[10px] font-medium">
                               {r.clock_out ? (
                                 <>
-                                  <LogOut className="h-2.5 w-2.5 shrink-0 text-rose-500" />
+                                  <PunchLocationIcon record={r} side="out" className="flex shrink-0">
+                                    <LogOut className="h-2.5 w-2.5 text-rose-500" />
+                                  </PunchLocationIcon>
                                   <span className="text-slate-600">{formatTime(r.clock_out)}</span>
                                 </>
                               ) : (
@@ -1008,9 +1012,13 @@ function ListCard({
                     )}
                     {/* Clock in */}
                     <div className="flex items-center gap-1.5">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50">
+                      <PunchLocationIcon
+                        record={r}
+                        side="in"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50"
+                      >
                         <LogIn className="h-3.5 w-3.5 text-emerald-600" />
-                      </div>
+                      </PunchLocationIcon>
                       <div>
                         <div className="text-[10px] text-slate-400">כניסה</div>
                         <div className="text-sm font-bold text-slate-700">{formatTime(r.clock_in)}</div>
@@ -1019,11 +1027,15 @@ function ListCard({
 
                     {/* Clock out */}
                     <div className="flex items-center gap-1.5">
-                      <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                        r.clock_out ? 'bg-rose-50' : 'bg-rose-100'
-                      }`}>
+                      <PunchLocationIcon
+                        record={r}
+                        side="out"
+                        className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                          r.clock_out ? 'bg-rose-50' : 'bg-rose-100'
+                        }`}
+                      >
                         <LogOut className="h-3.5 w-3.5 text-rose-600" />
-                      </div>
+                      </PunchLocationIcon>
                       <div>
                         <div className="text-[10px] text-slate-400">יציאה</div>
                         {r.clock_out ? (
