@@ -22,6 +22,14 @@ import { isActiveOpenShift, isMissingClockOut, isTodayAttendance } from '@/lib/a
 import { combineLocalDateTime, combineOvernightClockOut, isOvernightClockTimes } from '@/lib/hoursAdjustment';
 import { formatChangeRequestsPlain, requestsForAttendanceRecord, attendanceShiftCaption } from '@/lib/monthlyReport';
 import { isDeveloperFeedbackType } from '@/lib/developerFeedback';
+import {
+  loadAppSettings,
+  loadLocalSettings,
+  saveAppSettings,
+  type AppSettings,
+} from '@/lib/appSettings';
+import { hasAnyGps, preferredMapsUrl } from '@/lib/punchMeta';
+import { PunchVerificationBadge, PunchVerificationDetails } from '@/components/PunchVerification';
 import type { Profile, Attendance, Shift, EmployeeRequest, Reminder, Expense, QuickSticker, ProfileField, AllowedLocation, EmployeeLocation, Department } from '@/types';
 
 export default function ManagerView() {
@@ -1228,15 +1236,16 @@ function ExceptionsPage({ attendance, onReload }: { attendance: Attendance[]; on
         {flagged.map((a) => {
           const issue = isMissingClockOut(a) ? 'יציאה חסרה' : 'מיקום לא מאומת';
           return (
-            <div key={a.id} className="flex items-center justify-between px-5 py-3">
-              <div className="flex items-center gap-2.5">
+            <div key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <Avatar name={a.profile?.full_name ?? '?'} size="sm" />
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-700">{a.profile?.full_name}</p>
                   <p className="text-[11px] text-slate-400">{formatHebrewDate(a.clock_in)} · {issue}</p>
+                  <PunchVerificationDetails record={a} />
                 </div>
               </div>
-              <button onClick={() => approve(a.id)} className="rounded-lg bg-brand-100 px-3 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-200">אשר דיווח</button>
+              <button onClick={() => approve(a.id)} className="shrink-0 rounded-lg bg-brand-100 px-3 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-200">אשר דיווח</button>
             </div>
           );
         })}
@@ -1689,20 +1698,40 @@ function EditStickerModal({
 }
 
 function GpsRoutesPage({ attendance }: { attendance: Attendance[] }) {
-  const withGps = attendance.filter((a) => a.lat != null && a.lng != null);
+  const withGps = attendance.filter((a) => hasAnyGps(a));
   return (
     <Card>
       <SectionTitle title="מסלולי מיקום GPS" icon={<MapPin className="h-5 w-5" />} />
       <div className="divide-y divide-slate-100">
-        {withGps.map((a) => (
-          <div key={a.id} className="flex items-center justify-between px-5 py-3">
-            <div>
-              <p className="text-sm font-semibold text-slate-700">{a.profile?.full_name ?? '—'}</p>
-              <p className="text-[11px] text-slate-400">{formatHebrewDate(a.clock_in)} · נ.צ {Number(a.lat).toFixed(4)}, {Number(a.lng).toFixed(4)}</p>
-            </div>
-            <Badge color={a.location_verified ? 'green' : 'red'}>{a.location_verified ? 'מאומת' : 'לא מאומת'}</Badge>
-          </div>
-        ))}
+        {withGps.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">אין דיווחים עם נקודת GPS</p>
+        ) : (
+          withGps.map((a) => {
+            const mapsUrl = preferredMapsUrl(a);
+            return (
+              <div key={a.id} className="flex items-start justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-700">{a.profile?.full_name ?? '—'}</p>
+                  <p className="text-[11px] text-slate-400">{formatHebrewDate(a.clock_in)}</p>
+                  <PunchVerificationDetails record={a} />
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  <PunchVerificationBadge record={a} />
+                  {mapsUrl ? (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-bold text-brand-700 underline hover:text-brand-800"
+                    >
+                      פתח במפות
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </Card>
   );
@@ -2174,12 +2203,13 @@ function SignReportsPage({ attendance, onReload }: { attendance: Attendance[]; o
           </div>
           <div className="divide-y divide-slate-100">
             {flagged.map((a) => (
-              <div key={a.id} className="flex items-center justify-between px-5 py-3">
-                <div>
+              <div key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-700">{a.profile?.full_name ?? '—'}</p>
                   <p className="text-[11px] text-slate-400">{formatHebrewDate(a.clock_in)} · {formatTime(a.clock_in)} → {formatTime(a.clock_out) || '...'} · {isMissingClockOut(a) ? 'יציאה חסרה' : 'מיקום לא מאומת'}</p>
+                  <PunchVerificationDetails record={a} />
                 </div>
-                <button onClick={() => sign(a.id)} className="rounded-lg bg-brand-100 px-3 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-200">אשר דיווח</button>
+                <button onClick={() => sign(a.id)} className="shrink-0 rounded-lg bg-brand-100 px-3 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-200">אשר דיווח</button>
               </div>
             ))}
           </div>
@@ -2187,29 +2217,6 @@ function SignReportsPage({ attendance, onReload }: { attendance: Attendance[]; o
       )}
     </Card>
   );
-}
-
-const SETTINGS_KEY = 'bezman_global_settings';
-
-interface AppSettings {
-  alertMissingClockOut: boolean;
-  allowManualReport: boolean;
-  requireLocationVerification: boolean;
-}
-
-const DEFAULT_SETTINGS: AppSettings = {
-  alertMissingClockOut: true,
-  allowManualReport: true,
-  requireLocationVerification: true,
-};
-
-function loadSettings(): AppSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
 }
 
 function AddManagerForm({
@@ -2488,16 +2495,36 @@ function AddManagerForm({
 }
 
 function GlobalSettingsPage() {
-  const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  const [settings, setSettings] = useState<AppSettings>(() => loadLocalSettings());
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadAppSettings().then((s) => {
+      if (!cancelled) setSettings(s);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setSettings((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
+    setErr(null);
   }
 
-  function save() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    const result = await saveAppSettings(settings);
+    setBusy(false);
+    if (result.error) {
+      setErr(result.error);
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
@@ -2510,7 +2537,11 @@ function GlobalSettingsPage() {
           {([
             { key: 'alertMissingClockOut', label: 'התראה על יציאה חסרה מיום קודם', desc: 'הצג התראה בלוח הבקרה כשלעובד חסרה יציאה מיום קודם' },
             { key: 'allowManualReport', label: 'אפשר דיווח ידני לעובדים', desc: 'עובדים יוכלו לדווח נוכחות ידנית דרך האפליקציה' },
-            { key: 'requireLocationVerification', label: 'חייב אימות מיקום', desc: 'כניסה ויציאה חייבות להתבצע מתוך מיקום מאושר' },
+            {
+              key: 'requireLocationVerification',
+              label: 'כפה אימות GPS בכל דיווח (כולל QR)',
+              desc: 'גם דיווח ב־QR ידרוש אימות מיקום GPS בתוך אזור מאושר, בכניסה וביציאה',
+            },
           ] as { key: keyof AppSettings; label: string; desc: string }[]).map(({ key, label, desc }) => (
             <div key={key} className="flex items-center justify-between px-5 py-4">
               <div>
@@ -2534,12 +2565,13 @@ function GlobalSettingsPage() {
         </div>
       </Card>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={save}
-          className="flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-bold text-white transition hover:bg-brand-700"
+          disabled={busy}
+          className="flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-bold text-white transition hover:bg-brand-700 disabled:opacity-60"
         >
-          <Save className="h-4 w-4" />
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           שמור הגדרות
         </button>
         {saved && (
@@ -2548,6 +2580,7 @@ function GlobalSettingsPage() {
             ההגדרות נשמרו
           </span>
         )}
+        {err && <span className="text-sm font-semibold text-rose-600">{err}</span>}
       </div>
     </div>
   );

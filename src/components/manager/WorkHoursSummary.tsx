@@ -5,7 +5,6 @@ import {
   Users,
   Clock,
   FileText,
-  CheckCircle2,
   AlertCircle,
   ChevronRight,
   ChevronLeft,
@@ -36,6 +35,8 @@ import {
 } from '@/lib/hoursAdjustment';
 import { isActiveOpenShift, isMissingClockOut, openShiftLabel } from '@/lib/attendanceDay';
 import { managerDeleteAttendance, managerInsertAttendance } from '@/lib/managerAttendance';
+import { PunchVerificationBadge, PunchVerificationDetails } from '@/components/PunchVerification';
+import { punchVerificationHtml } from '@/lib/punchMeta';
 
 function toDateTimeLocal(iso: string | null): string {
   if (!iso) return '';
@@ -254,7 +255,7 @@ export default function WorkHoursSummary({
             <td class="in">${formatTime(r.clock_in)}</td>
             <td class="out">${formatTime(r.clock_out) || `<span class="missing">${openShiftLabel(r)}</span>`}</td>
             <td class="hours">${hours}</td>
-            <td>${r.location_verified ? 'מאומת' : 'לא מאומת'}</td>
+            <td class="verify">${punchVerificationHtml(r)}</td>
             <td class="change">${requestsForAttendanceRecord(r, requests, s.records).map((req) => formatChangeRequestHtml(req, r)).join('')}</td>
           </tr>`;
         }).join('');
@@ -263,7 +264,7 @@ export default function WorkHoursSummary({
           <h3>${s.profile.full_name}</h3>
           <p class="emp-meta">ימי עבודה: ${s.daysWorked} · סה"כ שעות: ${formatHmHtml(s.totalMinutes)}${s.changeRequestCount ? ` · בקשות שינוי: ${s.changeRequestCount}` : ''}</p>
           <table class="list-table">
-            <thead><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>שעות</th><th>מיקום</th><th>בקשת שינוי</th></tr></thead>
+            <thead><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>שעות</th><th>אימות / מיקום</th><th>בקשת שינוי</th></tr></thead>
             <tbody>${rows}</tbody>
             <tfoot><tr><td colspan="3" class="name">סה"כ</td><td class="hours">${formatHmHtml(s.totalMinutes)}</td><td colspan="3"></td></tr></tfoot>
           </table>
@@ -371,6 +372,8 @@ export default function WorkHoursSummary({
         .list-table td.in { color: #059669; font-weight: 600; }
         .list-table td.out { color: #be123c; font-weight: 600; }
         .list-table td.hours { font-weight: 700; color: #0f766e; }
+        .list-table td.verify { font-size: 11px; color: #334155; line-height: 1.35; }
+        .list-table td.verify a { color: #0f766e; font-weight: 700; text-decoration: underline; }
         .list-table td.change { font-size: 11px; color: #475569; }
         .list-table .st-approved { color: #059669; font-weight: 700; }
         .list-table .st-rejected { color: #e11d48; font-weight: 700; }
@@ -833,9 +836,8 @@ function CalendarCard({
                             </div>
                           )}
                           <ChangeRequestBlock record={r} requests={requests} dayRecords={dayRecords} />
-                          <div className="flex items-center justify-between gap-4 text-[11px]">
-                            <span className="text-slate-500">מיקום</span>
-                            <span className="font-medium text-slate-600">{r.location_verified ? 'מאומת' : 'לא מאומת'}</span>
+                          <div className="border-t border-slate-100 pt-1.5">
+                            <PunchVerificationDetails record={r} compact />
                           </div>
                         </div>
                       ))}
@@ -1047,17 +1049,10 @@ function ListCard({
                       </div>
                     )}
 
-                    {/* Location */}
-                    <div className="flex items-center gap-1.5">
-                      {r.location_verified ? (
-                        <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> מיקום מאומת
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                          <AlertCircle className="h-3.5 w-3.5" /> מיקום לא מאומת
-                        </span>
-                      )}
+                    {/* Location / verification */}
+                    <div className="min-w-[140px]">
+                      <PunchVerificationBadge record={r} />
+                      <PunchVerificationDetails record={r} compact />
                     </div>
 
                     <ChangeRequestBlock record={r} requests={requests} dayRecords={recs} />

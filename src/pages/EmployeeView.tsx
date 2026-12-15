@@ -65,6 +65,10 @@ import {
 import { isActiveOpenShift, isTodayAttendance, israelYesterdayStart, openShiftLabel } from '@/lib/attendanceDay';
 import { averageMinutes, formatHm, minutesBetween, minutesBetweenOrZero } from '@/lib/workDuration';
 import { FEEDBACK_CATEGORIES, isDeveloperFeedbackType, sendDeveloperFeedback } from '@/lib/developerFeedback';
+import { loadAppSettings } from '@/lib/appSettings';
+import { hasExtendedPunchColumns, isMissingColumnError, markExtendedPunchColumns } from '@/lib/attendanceColumns';
+import { attendanceWritePayload } from '@/lib/punchMeta';
+import { PunchVerificationDetails } from '@/components/PunchVerification';
 import { Avatar, Badge, Card, SectionTitle, TruncatedText } from '@/components/ui';
 import jsQR from 'jsqr';
 
@@ -324,7 +328,52 @@ function ClockPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
-  function onQrSuccess(rawValue: string) {
+  function resolveNearest(lat: number, lng: number, pool: AllowedLocation[]) {
+    let best: AllowedLocation | null = null;
+    let bestDist = Infinity;
+    for (const loc of pool) {
+      const d = haversine(lat, lng, Number(loc.lat), Number(loc.lng));
+      if (d < bestDist) {
+        bestDist = d;
+        best = loc;
+      }
+    }
+    return { best, bestDist };
+  }
+
+  function requestGps(
+    onOk: (coords: { lat: number; lng: number }) => void,
+  ) {
+    if (!navigator.geolocation) {
+      setStage('gps-failed');
+      setMsg({ type: 'err', text: t('noGeo') });
+      return;
+    }
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setStage('gps-failed');
+      setMsg({ type: 'err', text: t('needHttps') });
+      return;
+    }
+    setStage('checking-gps');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setGps(coords);
+        onOk(coords);
+      },
+      (err) => {
+        setStage('gps-failed');
+        let text = t('gpsError');
+        if (err.code === err.PERMISSION_DENIED) text = t('gpsDenied');
+        else if (err.code === err.POSITION_UNAVAILABLE) text = t('gpsUnavailable');
+        else if (err.code === err.TIMEOUT) text = t('gpsTimeout');
+        setMsg({ type: 'err', text });
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
+
+  async function onQrSuccess(rawValue: string) {
     if (qrHandledRef.current) return;
     qrHandledRef.current = true;
     stopCamera();
@@ -335,67 +384,49 @@ function ClockPanel() {
       return;
     }
     setNearest(approved);
-    submitAttendance(approved, null);
+    methodRef.current = 'qr';
+    const settings = await loadAppSettings();
+    if (!settings.requireLocationVerification) {
+      submitAttendance(approved, null, { qrVerified: true, locationVerified: false });
+      return;
+    }
+    if (locationsRef.current.length === 0) {
+      setStage('gps-failed');
+      setMsg({ type: 'err', text: t('noLocations') });
+      return;
+    }
+    requestGps((coords) => {
+      const { best, bestDist } = resolveNearest(coords.lat, coords.lng, locationsRef.current);
+      if (best && bestDist <= best.radius_meters) {
+        setNearest(best);
+        submitAttendance(best, coords, { qrVerified: true, locationVerified: true });
+      } else {
+        setNearest(null);
+        setStage('out-of-area');
+        setMsg({ type: 'err', text: t('outOfArea') });
+      }
+    });
   }
 
   function startLocationFlow() {
     setMsg(null);
     methodRef.current = 'location';
-    setStage('checking-gps');
     if (locations.length === 0) {
       setStage('gps-failed');
       setMsg({ type: 'err', text: t('noLocations') });
       return;
     }
-    if (!navigator.geolocation) {
-      setStage('gps-failed');
-      setMsg({ type: 'err', text: t('noGeo') });
-      return;
-    }
-    if (typeof window !== 'undefined' && !window.isSecureContext) {
-      setStage('gps-failed');
-      setMsg({
-        type: 'err',
-        text: t('needHttps'),
-      });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setGps({ lat: latitude, lng: longitude });
-        let best: AllowedLocation | null = null;
-        let bestDist = Infinity;
-        for (const loc of locations) {
-          const d = haversine(latitude, longitude, Number(loc.lat), Number(loc.lng));
-          if (d < bestDist) {
-            bestDist = d;
-            best = loc;
-          }
-        }
-        if (best && bestDist <= best.radius_meters) {
-          setNearest(best);
-          submitAttendance(best, { lat: latitude, lng: longitude });
-        } else {
-          setNearest(null);
-          setStage('out-of-area');
-          setMsg({ type: 'err', text: t('outOfArea') });
-        }
-      },
-      (err) => {
-        setStage('gps-failed');
-        let text = t('gpsError');
-        if (err.code === err.PERMISSION_DENIED) {
-          text = t('gpsDenied');
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          text = t('gpsUnavailable');
-        } else if (err.code === err.TIMEOUT) {
-          text = t('gpsTimeout');
-        }
-        setMsg({ type: 'err', text });
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
+    requestGps((coords) => {
+      const { best, bestDist } = resolveNearest(coords.lat, coords.lng, locations);
+      if (best && bestDist <= best.radius_meters) {
+        setNearest(best);
+        submitAttendance(best, coords, { qrVerified: false, locationVerified: true });
+      } else {
+        setNearest(null);
+        setStage('out-of-area');
+        setMsg({ type: 'err', text: t('outOfArea') });
+      }
+    });
   }
 
   function startQrFlow() {
@@ -416,28 +447,61 @@ function ClockPanel() {
     startLocationFlow();
   }
 
-  async function submitAttendance(loc?: AllowedLocation | null, coords?: { lat: number; lng: number } | null) {
+  async function submitAttendance(
+    loc?: AllowedLocation | null,
+    coords?: { lat: number; lng: number } | null,
+    flags?: { qrVerified: boolean; locationVerified: boolean },
+  ) {
     setStage('submitting');
     const isClockIn = pendingAction.current === 'in';
     const method = methodRef.current;
     const usedLoc = loc !== undefined ? loc : nearest;
     const usedCoords = coords !== undefined ? coords : gps;
-    const locationVerified = method === 'location' ? !!usedLoc : false;
-    const qrVerified = method === 'qr';
+    const locationVerified = flags?.locationVerified ?? (method === 'location' ? !!usedLoc : false);
+    const qrVerified = flags?.qrVerified ?? method === 'qr';
     const currentOpen = openShiftRef.current;
+    const noteBase =
+      method === 'location'
+        ? usedLoc?.name ?? 'דיווח לפי מיקום'
+        : usedLoc?.name
+          ? `${usedLoc.name} · דיווח לפי קוד QR`
+          : 'דיווח לפי קוד QR';
+    const extended = await hasExtendedPunchColumns();
+
     if (isClockIn) {
-      const { error } = await supabase
-        .from('attendance')
-        .insert({
+      const payload = attendanceWritePayload({
+        side: 'in',
+        method,
+        coords: usedCoords,
+        locationVerified,
+        qrVerified,
+        noteBase,
+        includeExtendedColumns: extended,
+      });
+      let { error } = await supabase.from('attendance').insert({
+        user_id: profile!.id,
+        clock_in: new Date().toISOString(),
+        status: 'approved',
+        ...payload,
+      });
+      if (error && extended && isMissingColumnError(error.message)) {
+        markExtendedPunchColumns(false);
+        const fallback = attendanceWritePayload({
+          side: 'in',
+          method,
+          coords: usedCoords,
+          locationVerified,
+          qrVerified,
+          noteBase,
+          includeExtendedColumns: false,
+        });
+        ({ error } = await supabase.from('attendance').insert({
           user_id: profile!.id,
           clock_in: new Date().toISOString(),
-          lat: usedCoords?.lat ?? null,
-          lng: usedCoords?.lng ?? null,
-          location_verified: locationVerified,
-          qr_verified: qrVerified,
-          note: method === 'location' ? (usedLoc?.name ?? 'דיווח לפי מיקום') : 'דיווח לפי קוד QR',
           status: 'approved',
-        });
+          ...fallback,
+        }));
+      }
       if (error) {
         setMsg({ type: 'err', text: t('clockFailed') });
         setStage('idle');
@@ -451,14 +515,51 @@ function ClockPanel() {
         setMsg({ type: 'err', text: t('noOpenShift') });
         setStage('idle');
       } else {
-        const { error } = await supabase
-          .from('attendance')
-          .update({
-            clock_out: new Date().toISOString(),
-            location_verified: locationVerified || currentOpen.location_verified,
-            qr_verified: qrVerified || currentOpen.qr_verified,
-          })
-          .eq('id', currentOpen.id);
+        const payload = attendanceWritePayload({
+          side: 'out',
+          method,
+          coords: usedCoords,
+          locationVerified,
+          qrVerified,
+          noteBase,
+          existingNote: currentOpen.note,
+          includeExtendedColumns: extended,
+        });
+        const updateBody = {
+          clock_out: new Date().toISOString(),
+          ...payload,
+          location_verified: locationVerified || currentOpen.location_verified,
+          qr_verified: qrVerified || currentOpen.qr_verified,
+          ...(currentOpen.lat == null && usedCoords
+            ? { lat: usedCoords.lat, lng: usedCoords.lng }
+            : {}),
+        };
+        let { error } = await supabase.from('attendance').update(updateBody).eq('id', currentOpen.id);
+        if (error && extended && isMissingColumnError(error.message)) {
+          markExtendedPunchColumns(false);
+          const fallback = attendanceWritePayload({
+            side: 'out',
+            method,
+            coords: usedCoords,
+            locationVerified,
+            qrVerified,
+            noteBase,
+            existingNote: currentOpen.note,
+            includeExtendedColumns: false,
+          });
+          ({ error } = await supabase
+            .from('attendance')
+            .update({
+              clock_out: new Date().toISOString(),
+              ...fallback,
+              location_verified: locationVerified || currentOpen.location_verified,
+              qr_verified: qrVerified || currentOpen.qr_verified,
+              ...(currentOpen.lat == null && usedCoords
+                ? { lat: usedCoords.lat, lng: usedCoords.lng }
+                : {}),
+            })
+            .eq('id', currentOpen.id));
+        }
         if (error) {
           setMsg({ type: 'err', text: t('clockOutFailed') });
           setStage('idle');
@@ -621,7 +722,7 @@ function ClockPanel() {
                     <p className="text-xs text-slate-400">
                       {stage === 'scanning-qr'
                         ? t('aimCamera')
-                        : stage === 'submitting'
+                        : stage === 'checking-gps' || stage === 'submitting' || stage === 'out-of-area' || gps
                           ? t('qrVerified')
                           : stage === 'qr-unapproved'
                             ? t('qrNotApprovedShort')
@@ -702,13 +803,14 @@ function ClockPanel() {
           <SectionTitle title={t('todayReports')} icon={<History className="h-5 w-5" />} />
           <div className="divide-y divide-slate-100">
             {[...todayRecords].reverse().map((a, i) => (
-              <div key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <div>
+              <div key={a.id} className="flex items-start justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-700">{t('shiftN', { n: i + 1 })}</p>
                   <p className="text-xs text-slate-400">
                     {formatTime(a.clock_in)} — {formatTime(a.clock_out)} ·{' '}
                     {a.clock_out ? hoursBetween(a.clock_in, a.clock_out, lang) : t('open')}
                   </p>
+                  <PunchVerificationDetails record={a} />
                 </div>
                 <Badge color={!a.clock_out ? 'green' : a.status === 'approved' ? 'green' : 'amber'}>
                   {!a.clock_out ? t('active') : a.status === 'approved' ? t('completed') : t('pending')}
@@ -1426,15 +1528,10 @@ function HistoryPanel() {
                         ? <span dir="ltr" className="tabular-nums">{formatHm(minutesBetween(a.clock_in, a.clock_out))} {t('hoursUnit')}</span>
                         : openShiftLabel(a, undefined, lang)}
                     </p>
+                    <PunchVerificationDetails record={a} />
                     {dayReqs.length > 0 && (
                       <p className="mt-1 text-[11px] leading-snug text-slate-600">{formatChangeRequestsPlain(dayReqs, a, lang)}</p>
                     )}
-                  </div>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <div className="flex gap-1">
-                    {a.location_verified && <MapPin className="h-3.5 w-3.5 text-emerald-500" />}
-                    {a.qr_verified && <QrCode className="h-3.5 w-3.5 text-brand-500" />}
                   </div>
                 </div>
               </div>
