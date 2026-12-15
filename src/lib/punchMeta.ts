@@ -170,11 +170,6 @@ export function punchMethodLabel(side: PunchSide): string {
   return 'ללא אימות';
 }
 
-export function punchCoordsLabel(side: PunchSide): string {
-  if (side.lat == null || side.lng == null) return '—';
-  return `${Number(side.lat).toFixed(5)}, ${Number(side.lng).toFixed(5)}`;
-}
-
 export function hasAnyGps(record: Attendance): boolean {
   const meta = readPunchMeta(record);
   return (meta.in.lat != null && meta.in.lng != null) || (meta.out.lat != null && meta.out.lng != null);
@@ -185,37 +180,24 @@ export function preferredMapsUrl(record: Attendance): string | null {
   return googleMapsUrl(meta.in.lat, meta.in.lng) ?? googleMapsUrl(meta.out.lat, meta.out.lng);
 }
 
-export function mapsAnchorHtml(lat: number | null, lng: number | null, label: string): string {
-  const url = googleMapsUrl(lat, lng);
-  if (!url) return label;
-  return `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#0f766e;font-weight:700;text-decoration:underline">${label}</a>`;
+function sideStatusText(side: PunchSide): string {
+  const verified = side.locationVerified || side.qrVerified || (side.lat != null && side.lng != null);
+  return verified ? punchMethodLabel(side) : 'ללא אימות';
 }
 
-/** HTML cell for print/PDF reports: method + clickable Maps coords for in/out. */
+/** Print/PDF cell: verification type per side, without coordinates. */
 export function punchVerificationHtml(record: Attendance): string {
   const meta = readPunchMeta(record);
-  const sideHtml = (label: string, side: PunchSide) => {
-    const method = punchMethodLabel(side);
-    if (side.lat != null && side.lng != null) {
-      const coords = punchCoordsLabel(side);
-      return `<div><strong>${label}:</strong> ${mapsAnchorHtml(side.lat, side.lng, `${method} · ${coords}`)}</div>`;
-    }
-    const verified = side.locationVerified || side.qrVerified;
-    return `<div><strong>${label}:</strong> ${verified ? method : 'ללא אימות'}</div>`;
-  };
-  return `${sideHtml('כניסה', meta.in)}${record.clock_out ? sideHtml('יציאה', meta.out) : ''}`;
+  const line = (label: string, side: PunchSide) => `<div><strong>${label}:</strong> ${sideStatusText(side)}</div>`;
+  return `${line('כניסה', meta.in)}${record.clock_out ? line('יציאה', meta.out) : ''}`;
 }
 
 export function punchVerificationPlain(record: Attendance): string {
   const meta = readPunchMeta(record);
-  const sidePlain = (label: string, side: PunchSide) => {
-    const method = punchMethodLabel(side);
-    if (side.lat != null && side.lng != null) {
-      return `${label}: ${method} (${punchCoordsLabel(side)})`;
-    }
-    return `${label}: ${side.locationVerified || side.qrVerified ? method : 'ללא אימות'}`;
-  };
-  return [sidePlain('כניסה', meta.in), record.clock_out ? sidePlain('יציאה', meta.out) : null]
+  return [
+    `כניסה: ${sideStatusText(meta.in)}`,
+    record.clock_out ? `יציאה: ${sideStatusText(meta.out)}` : null,
+  ]
     .filter(Boolean)
     .join(' | ');
 }
