@@ -4,6 +4,7 @@ import { hoursAdjustmentSummary, originalHoursSummary, parseHoursAdjustment, eff
 import { isMissingClockOut, openShiftLabel } from '@/lib/attendanceDay';
 import { averageMinutes, formatHm, formatHmHtml, minutesBetween, minutesBetweenOrZero } from '@/lib/workDuration';
 import { DAY_NAMES_LONG_EN, MONTH_NAMES_EN, requestTypeLabel, translate, type Lang } from '@/lib/i18n';
+import { punchVerificationHtml, punchVerificationPlain } from '@/lib/punchMeta';
 
 export const MONTH_NAMES = [
   'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
@@ -208,7 +209,7 @@ function buildReportRows(records: Attendance[], requests: EmployeeRequest[], lan
         <td class="in">${formatTime(r.clock_in)}</td>
         <td class="out">${formatTime(r.clock_out) || `<span class="missing">${openShiftLabel(r, undefined, lang)}</span>`}</td>
         <td class="hours">${hours}</td>
-        <td>${r.location_verified || r.qr_verified ? t('verified') : t('notVerified')}</td>
+        <td class="verify">${punchVerificationHtml(r)}</td>
         <td class="change">${changeCell}</td>
       </tr>`;
     })
@@ -256,6 +257,8 @@ export function generateEmployeeMonthlyReportHtml(
       td.in { color: #059669; font-weight: 600; }
       td.out { color: #be123c; font-weight: 600; }
       td.change { font-size: 11px; color: #475569; max-width: 220px; }
+      td.verify { font-size: 11px; color: #334155; line-height: 1.35; max-width: 200px; }
+      td.verify a { color: #0f766e; font-weight: 700; text-decoration: underline; }
       .chg { margin-bottom: 4px; }
       .st-approved { color: #059669; font-weight: 700; }
       .st-rejected { color: #e11d48; font-weight: 700; }
@@ -348,7 +351,7 @@ export function downloadMonthlyReportCsv(
       formatTime(r.clock_in),
       r.clock_out ? formatTime(r.clock_out) : openShiftLabel(r, undefined, lang),
       hours,
-      r.location_verified || r.qr_verified ? t('verified') : t('notVerified'),
+      punchVerificationPlain(r),
       formatChangeRequestsPlain(dayReqs, r, lang),
     ].map(csvEscape);
   });

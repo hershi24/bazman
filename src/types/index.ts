@@ -60,6 +60,15 @@ export type Attendance = {
   lng: number | null;
   location_verified: boolean;
   qr_verified: boolean;
+  /** Optional extended punch fields (migration 20261215120000). */
+  clock_in_lat?: number | null;
+  clock_in_lng?: number | null;
+  clock_out_lat?: number | null;
+  clock_out_lng?: number | null;
+  clock_in_location_verified?: boolean;
+  clock_in_qr_verified?: boolean;
+  clock_out_location_verified?: boolean;
+  clock_out_qr_verified?: boolean;
   note: string | null;
   status: AttendanceStatus;
   created_at: string;
