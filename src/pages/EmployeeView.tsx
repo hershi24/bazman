@@ -386,7 +386,8 @@ function ClockPanel() {
     setNearest(approved);
     methodRef.current = 'qr';
     const settings = await loadAppSettings();
-    if (!settings.requireLocationVerification) {
+    const mustVerifyLocation = settings.requireLocationVerification || !!profile?.require_location_verification;
+    if (!mustVerifyLocation) {
       submitAttendance(approved, null, { qrVerified: true, locationVerified: false });
       return;
     }

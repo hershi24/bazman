@@ -20,6 +20,8 @@ export type Profile = {
   hours_quota: number | null;
   overtime_eligible: boolean | null;
   overtime_threshold: number | null;
+  /** When true, this employee must pass GPS even on a QR punch. */
+  require_location_verification?: boolean | null;
   hidden?: boolean;
   login_password?: string | null;
   login_email?: string | null;
