@@ -788,6 +788,11 @@ function AllowedLocations({ locations, employeeLocations, profiles, onReload }: 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [assignSelect, setAssignSelect] = useState<Record<string, string>>({});
   const [qrLocation, setQrLocation] = useState<AllowedLocation | null>(null);
+  const [gpsBusyId, setGpsBusyId] = useState<string | null>(null);
+  const [gpsErr, setGpsErr] = useState<string | null>(null);
+  const locationEmployees = profiles.filter(
+    (p) => p.role === 'employee' && p.status === 'active' && !isHiddenDeveloperProfile(p),
+  );
 
   function resetForm() {
     setForm({ name: '', address: '', lat: '', lng: '', radius_meters: '150' });
@@ -880,7 +885,28 @@ function AllowedLocations({ locations, employeeLocations, profiles, onReload }: 
     return profiles.filter((p) => p.role === 'employee' && !assignedIds.has(p.id));
   }
 
+  async function toggleEmployeeGps(employee: Profile) {
+    setGpsBusyId(employee.id);
+    setGpsErr(null);
+    const next = !employee.require_location_verification;
+    const { error } = await supabase
+      .from('profiles')
+      .update({ require_location_verification: next })
+      .eq('id', employee.id);
+    setGpsBusyId(null);
+    if (error) {
+      setGpsErr(
+        /column|schema cache|does not exist/i.test(error.message)
+          ? 'חסרה עמודת חיוב מיקום לעובד. יש להריץ את המיגרציה בסופרבייס.'
+          : error.message,
+      );
+      return;
+    }
+    onReload();
+  }
+
   return (
+    <div className="space-y-6">
     <Card>
       <SectionTitle title="מקומות מותרים לדיווח" icon={<MapPin className="h-5 w-5" />} action={<Badge color="blue">{locations.length} מקומות</Badge>} />
       {showForm ? (
@@ -1008,6 +1034,50 @@ function AllowedLocations({ locations, employeeLocations, profiles, onReload }: 
         <QrPrintModal location={qrLocation} onClose={() => setQrLocation(null)} />
       )}
     </Card>
+
+    <Card>
+      <SectionTitle title="חיוב אימות מיקום לפי עובד" icon={<MapPin className="h-5 w-5" />} />
+      <p className="px-5 pt-3 text-xs leading-relaxed text-slate-500">
+        עובד שמסומן כאן חייב לאמת GPS גם בדיווח QR, בכניסה וביציאה. עובד שלא מסומן יכול לדווח ב־QR בלי אימות מיקום, כל עוד הכפייה הכללית בהגדרות כבויה.
+      </p>
+      {gpsErr && <p className="px-5 pt-2 text-sm font-semibold text-rose-600">{gpsErr}</p>}
+      <div className="mt-2 divide-y divide-slate-100">
+        {locationEmployees.length === 0 && (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">אין עובדים פעילים</p>
+        )}
+        {locationEmployees.map((employee) => {
+          const required = !!employee.require_location_verification;
+          return (
+            <div key={employee.id} className="flex items-center justify-between gap-3 px-5 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Avatar name={employee.full_name} size="sm" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-700">{employee.full_name}</p>
+                  <p className="text-[11px] text-slate-400">{required ? 'חייב אימות מיקום' : 'ללא חובת אימות מיקום'}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={gpsBusyId === employee.id}
+                onClick={() => toggleEmployeeGps(employee)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-60 ${
+                  required ? 'bg-brand-500' : 'bg-slate-200'
+                }`}
+                title={required ? 'בטל חיוב אימות מיקום' : 'חייב אימות מיקום'}
+                aria-pressed={required}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ${
+                    required ? '-translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+    </div>
   );
 }
 
@@ -2540,7 +2610,7 @@ function GlobalSettingsPage() {
             {
               key: 'requireLocationVerification',
               label: 'כפה אימות GPS בכל דיווח (כולל QR)',
-              desc: 'גם דיווח ב־QR ידרוש אימות מיקום GPS בתוך אזור מאושר, בכניסה וביציאה',
+              desc: 'כשזה דלוק, כל העובדים חייבים GPS גם ב־QR. כשזה כבוי, רק עובדים שסומנו במקומות מותרים לדיווח',
             },
           ] as { key: keyof AppSettings; label: string; desc: string }[]).map(({ key, label, desc }) => (
             <div key={key} className="flex items-center justify-between px-5 py-4">
